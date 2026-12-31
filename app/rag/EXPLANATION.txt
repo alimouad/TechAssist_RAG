@@ -1,0 +1,204 @@
+========================================
+EXPLANATION OF THE RAG FILES (app/rag/)
+========================================
+
+This folder contains the 7 steps of a simple RAG (Retrieval-Augmented Generation)
+pipeline. Each file handles one step so the code stays short and easy to read.
+
+Overview of the flow:
+  PDF -> ingestion.py -> cleaning.py -> chunking.py
+      -> embedding.py + vectorestore.py -> retriever.py -> prompts.py -> LLM
+
+
+----------------------------------------
+1. ingestion.py (Read the PDF)
+----------------------------------------
+Purpose: Extract raw text from each page of a PDF and save/load JSONL files.
+
+Functions:
+- extract_pages(pdf_path)
+    1. Checks that the PDF file exists (raises FileNotFoundError if not).
+    2. Opens the PDF with PyMuPDF (`pymupdf.open`).
+    3. Loops through every page starting at page 1.
+    4. Returns a list of dicts, one per page:
+       {"page": 1, "source": "The_IT_Support_Handbook.pdf", "text": "..."}
+
+- save_jsonl(records, output_path)
+    1. Creates the output folder if it does not exist yet.
+    2. Writes each dict as one JSON line in the file (UTF-8).
+
+- load_jsonl(input_path)
+    1. Checks that the file exists.
+    2. Reads every non-empty line and converts it back into a Python dict.
+
+
+----------------------------------------
+2. cleaning.py (Clean the text)
+----------------------------------------
+Purpose: Remove messy characters and extra whitespace from extracted PDF text
+without losing technical details (commands, IPs, paths).
+
+Functions:
+- clean_text(text)
+    1. unicodedata.normalize("NFKC", text): fixes odd Unicode characters
+       (like special spaces or ligatures).
+    2. Replaces "\r\n" and "\r" with "\n" so all line breaks are the same.
+    3. Removes invisible control characters, while keeping "\n" and "\t".
+    4. Collapses multiple spaces/tabs into a single space.
+    5. Collapses 3 or more blank lines into just 2 newlines.
+    6. Calls .strip() to remove leading/trailing whitespace.
+
+- clean_pages(pages)
+    1. Runs clean_text() on every page's "text".
+    2. Keeps only pages that still have text (skips empty pages).
+    3. Returns the cleaned list of page dicts.
+
+
+----------------------------------------
+3. chunking.py (Split text into chunks)
+----------------------------------------
+Purpose: Break long pages into smaller overlapping pieces so semantic search
+can find the exact relevant passage.
+
+Constants:
+- DEFAULT_CHUNK_SIZE = 800     (max characters per chunk)
+- DEFAULT_CHUNK_OVERLAP = 150  (shared characters between neighboring chunks
+                                so context is not cut in half)
+
+Function:
+- chunk_pages(pages, chunk_size=800, chunk_overlap=150)
+    1. Creates a RecursiveCharacterTextSplitter that tries to split in order:
+       paragraphs ("\n\n"), lines ("\n"), sentences (". "), words (" "), chars.
+    2. Splits each page's text into parts.
+    3. Guesses a simple section title from the first line (if <= 100 chars,
+       otherwise "unknown").
+    4. Builds a chunk dict with a unique id and metadata:
+       {
+           "chunk_id": "p1_c1",
+           "text": "...",
+           "metadata": {
+               "source": "The_IT_Support_Handbook.pdf",
+               "page": 1,
+               "section": "The IT Support"
+           }
+       }
+    5. Returns the list of all chunks.
+
+
+----------------------------------------
+4. embedding.py (Convert text to vectors)
+----------------------------------------
+Purpose: Turn text into numbers (embeddings) so similar meanings are close
+together in vector space.
+
+Constant:
+- DEFAULT_EMBEDDING_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
+  (fast, lightweight English embedding model; outputs 384-dim vectors)
+
+Functions:
+- get_embedding_model(model_name)
+    Loads and returns the SentenceTransformer model.
+
+- embed_texts(texts, model, batch_size=32)
+    Encodes a list of strings into normalized vectors.
+    Normalization makes cosine similarity easy and consistent.
+
+- get_chroma_embedding_function(model_name)
+    Returns a SentenceTransformerEmbeddingFunction that ChromaDB can call
+    automatically when storing chunks or running searches.
+    IMPORTANT: Always use the same model for indexing and searching.
+
+
+----------------------------------------
+5. vectorestore.py (Store chunks in ChromaDB)
+----------------------------------------
+Purpose: Save the chunks and their embeddings in a persistent local ChromaDB
+database so you do not have to re-process the PDF every time.
+
+Constants:
+- DEFAULT_DB_PATH = "chroma_db"
+- DEFAULT_COLLECTION_NAME = "it_support_handbook"
+
+Functions:
+- get_collection(db_path, collection_name, embedding_model)
+    1. Gets the embedding function from embedding.py.
+    2. Opens (or creates) a persistent ChromaDB client at `db_path`.
+    3. Gets or creates the collection with cosine distance
+       (metadata={"hnsw:space": "cosine"}).
+
+- store_chunks(chunks, collection)
+    1. Raises ValueError if the chunk list is empty.
+    2. Calls collection.upsert() with ids, documents, and metadatas.
+       "upsert" inserts new chunks and updates existing ones with the same ID,
+       so you can re-run it safely without creating duplicates.
+    3. Returns the total number of chunks stored in the collection.
+
+
+----------------------------------------
+6. retriever.py (Search for relevant chunks)
+----------------------------------------
+Purpose: Given a user question, find the top_k most similar chunks in ChromaDB.
+
+Function:
+- retrieve(question, collection, top_k=3)
+    1. Checks that the question is not empty.
+    2. Checks if the collection is empty (returns [] if so).
+    3. Queries ChromaDB for up to min(top_k, total) nearest chunks, asking for
+       documents, metadatas, and distances.
+    4. Unpacks ChromaDB's nested result lists into a simple list of dicts:
+       [{"text": "...", "metadata": {...}, "distance": 0.18}, ...]
+       Note: With cosine distance, a smaller distance means a closer match.
+
+
+----------------------------------------
+7. prompts.py (Prepare the prompt and sources for the LLM)
+----------------------------------------
+Purpose: Format the retrieved chunks into a safe prompt that tells the LLM to
+answer ONLY from the handbook, and list the source pages clearly.
+
+Constant:
+- SYSTEM_PROMPT
+    Instructions for the LLM: answer only from the provided context, do not
+    invent commands/causes/procedures, give concise steps, and say when the
+    context is not enough.
+
+Functions:
+- format_context(results)
+    Formats each retrieved chunk with a clear header:
+    "[Source 1: The_IT_Support_Handbook.pdf, page 12]\n<chunk text>"
+    and joins them with blank lines.
+
+- collect_sources(results)
+    Extracts a clean list of {"document": ..., "page": ...} dicts with no
+    duplicates (using a `seen` set).
+
+- build_messages(question, results)
+    Returns standard chat messages ready to send to Groq (or any chat LLM):
+    [
+        {"role": "system", "content": SYSTEM_PROMPT with context},
+        {"role": "user",   "content": "Question: <user question>"}
+    ]
+
+
+----------------------------------------
+FULL PIPELINE EXAMPLE
+----------------------------------------
+from app.rag.ingestion import extract_pages
+from app.rag.cleaning import clean_pages
+from app.rag.chunking import chunk_pages
+from app.rag.vectorestore import get_collection, store_chunks
+from app.rag.retriever import retrieve
+from app.rag.prompts import build_messages, collect_sources
+
+# Indexing (run once when adding/updating the PDF)
+pages = clean_pages(extract_pages("data/The_IT_Support_Handbook.pdf"))
+chunks = chunk_pages(pages)
+collection = get_collection()
+store_chunks(chunks, collection)
+
+# Querying (run for every user question)
+question = "My computer is connected to Wi-Fi but I cannot access the internet."
+results = retrieve(question, collection, top_k=3)
+messages = build_messages(question, results)
+sources = collect_sources(results)
+# Next step: send `messages` to your LLM (e.g. Groq) and return the answer + `sources`.
