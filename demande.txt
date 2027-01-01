@@ -1,0 +1,94 @@
+L'entreprise souhaite développer un assistant IA destiné à accompagner les équipes IT Support dans la résolution des incidents informatiques et des problèmes techniques. La solution repose sur un système RAG exploitant le document The IT Support Handbook afin de faciliter l'accès à la documentation technique et de fournir aux techniciens des réponses précises, fiables et contextualisées, permettant d'accélérer le diagnostic et la résolution des incidents.
+
+Votre mission :
+
+En tant que Développeur IA, vous serez en charge de concevoir, développer et déployer cette solution RAG, en veillant à sa pertinence, sa fiabilité et son adéquation aux besoins des équipes IT Support.
+
+Ingestion et préparation du PDF
+Objectif : rendre le contenu du PDF exploitable par un LLM.
+
+Actions :
+
+Importer le manuel technique ou les documents PDF de référence.
+Nettoyage du texte extrait : espaces inutiles, caractères spéciaux, pages vides, etc.
+Choisir une méthode de chunking qui préserve le maximum de contexte dans chaque chunk, avec justification des choix. 
+Chaque chunk doit être accompagné de métadonnées utiles
+Génération d’embeddings et Vector DB
+Objectif : permettre la recherche sémantique.
+
+Actions :
+
+Choisir une base de données vectorielle adaptée (ChromaDB).
+Sélectionner un modèle d’embeddings, avec justification des choix. 
+Persister les embeddings dans un store vectoriel.
+Construction du pipeline RAG avec LangChain
+Objectif : répondre aux questions à partir du contexte du PDF.
+
+Actions :
+
+Créer un retriever basé sur ChromaDB.
+Configuration du Top-K du retriever.
+Définir un prompt controlé (répondre uniquement à partir du contexte).
+Définir un prompt centralisé et bien formulé
+Utiliser un LLM pour générer des réponses à partir des chunks récupérés (LLM API: Groq, agnes-ai)
+S’assurer que les réponses soient précises (Tester la qualité des réponses sur des questions IT réelles.)
+Backend FastAPI
+Objectif : Exposer le moteur RAG via une API sécurisée et exploitable par des applications métiers.
+
+Technologies et outils:
+Framework : FastAPI (Login, query, history, health)
+Validation : Pydantic
+ORM : SQLAlchemy
+Construction d’un pipeline RAG: LangChain
+Authentification : JWT (login)
+Base de données : PostgreSQL
+Configuration : pydantic-settings + fichiers .env
+Conteneurisation : Docker + Docker Compose
+Gestion centralisée des exceptions
+Architecture backend :
+
+Le backend FastAPI doit fournir :
+
+Endpoints principaux
+
+POST /auth/login  /auth/register, GET /auth/me → authentification JWT
+POST /query → poser une question au RAG
+GET /history → historique utilisateur
+GET /history/{id} → Détail d’une requête
+Base de données PostgreSQL
+
+Objectif : La base de données PostgreSQL permet de :
+
+gérer les utilisateurs authentifiés de l’application,
+tracer l’historique des questions et/ou réponses générées par le système RAG,
+assurer la traçabilité et l’audit des usages de l’assistant IT.
+Modèle de données :
+
+La base repose sur deux tables principales : users et queries.
+
+Table users :
+
+id : identifiant unique de l’utilisateur
+email : identifiant de connexion (unique)
+hashedpassword : mot de passe hashé
+isactive : permet d’activer ou désactiver un compte
+created_at : date de création du compte
+
+Table queries :
+
+id : identifiant unique de la requete
+userid : référence à l’utilisateur ayant posé la question
+question : question envoyée à l’assistant
+answer : réponse générée par le système RAG
+created_at : horodatage de la requete
+
+Tests
+Tests unitaires : extraction PDF, nettoyage du texte, chunking, conservation des métadonnées, génération des embeddings, recherche Top-K, hashage des mots de passe et validation des JWT.
+Tests d'intégration : flux register/login, routes protégées (401 et 403), interrogation du RAG (/query), isolation de l'historique entre utilisateurs, pagination et persistance des données.
+Dossier tests/ séparé en unit/ et integration/.
+Couverture :
+
+Couverture minimale de 80 % sur les services, mesurée avec pytest-cov
+Rapport de couverture (terminal et HTML) à inclure dans les livrables.
+Dockerisation : Backend, Base données vectorielle et  relationnel
+

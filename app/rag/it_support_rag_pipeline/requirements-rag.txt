@@ -1,1 +1,0 @@
-langchain\nlangchain-core\nlangchain-chroma\nlangchain-huggingface\nlangchain-groq\nchromadb\nsentence-transformers\npython-dotenv\n
