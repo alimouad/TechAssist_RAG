@@ -21,9 +21,12 @@ pymupdf
 langchain
 langchain-community
 langchain-chroma
+langchain-huggingface
 langchain-groq
+langchain-openai
 chromadb>=1.0,<2
-sentence-transformers
+sentence-transformers>=3.0
+transformers>=4.41
 
 # CPU-only PyTorch
 --extra-index-url https://download.pytorch.org/whl/cpu

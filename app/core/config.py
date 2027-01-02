@@ -18,9 +18,17 @@ class Settings(BaseSettings):
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
 
+    # LLM Provider ("groq" or "agnes")
+    LLM_PROVIDER: str = "groq"
+
     # Groq LLM
     GROQ_API_KEY: str = ""
     GROQ_MODEL: str = "llama-3.3-70b-versatile"
+
+    # Agnes AI LLM (OpenAI-compatible)
+    AGNES_API_KEY: str = ""
+    AGNES_BASE_URL: str = "https://apihub.agnes-ai.com/v1"
+    AGNES_MODEL: str = "agnes-3.0-flash"
 
     # ChromaDB
     CHROMA_HOST: str = "chroma"

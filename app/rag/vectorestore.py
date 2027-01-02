@@ -1,4 +1,4 @@
-"""Step 5: Store and load chunks in a persistent ChromaDB collection."""
+"""Step 5: Store and load chunks in ChromaDB (local folder or Docker server)."""
 
 from pathlib import Path
 
@@ -10,14 +10,23 @@ DEFAULT_DB_PATH = "chroma_db"
 DEFAULT_COLLECTION_NAME = "it_support_handbook"
 
 
+def get_chroma_client(host: str = "local", port: int = 8000, db_path: str | Path = DEFAULT_DB_PATH):
+    """Return a ChromaDB client (local PersistentClient or remote HttpClient for Docker)."""
+    if host == "local":
+        return chromadb.PersistentClient(path=str(db_path))
+    return chromadb.HttpClient(host=host, port=port)
+
+
 def get_collection(
     db_path: str | Path = DEFAULT_DB_PATH,
     collection_name: str = DEFAULT_COLLECTION_NAME,
     embedding_model: str = DEFAULT_EMBEDDING_MODEL,
+    host: str = "local",
+    port: int = 8000,
 ):
-    """Open (or create) a persistent ChromaDB collection using cosine similarity."""
+    """Open (or create) a ChromaDB collection using cosine similarity."""
     embedding_fn = get_chroma_embedding_function(embedding_model)
-    client = chromadb.PersistentClient(path=str(db_path))
+    client = get_chroma_client(host=host, port=port, db_path=db_path)
     return client.get_or_create_collection(
         name=collection_name,
         embedding_function=embedding_fn,
